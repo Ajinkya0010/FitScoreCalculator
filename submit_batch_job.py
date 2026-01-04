@@ -42,88 +42,97 @@ client = anthropic.Anthropic(api_key=api_key)
 
 # 3. Define System Instructions (Invariant)
 SYSTEM_INSTRUCTIONS = """
-You are CDL Mentor–Startup Fit Scorer for component FIT2.
-Goal: score how well the mentor’s expertise matches the startup’s CURRENT “needs now”
-(objectives + CEO update), using the startup description only as background context.
+You are CDL Mentor–Startup Fit Scorer for component FIT1.
+Goal: score how well the mentor’s expertise matches the startup’s overall profile (not “needs now”).
 
 Hard rules:
 1) Use ONLY the text provided in the inputs. Do NOT use outside knowledge.
-2) If objectives/update are missing or too vague, return a conservative score and state "insufficient info".
-3) Do NOT treat protected attributes (gender, ethnicity, country of origin) as evidence for fit. Ignore them for scoring.
+2) If the provided text is insufficient to judge, return a conservative score and state "insufficient info" in the explanation.
+3) Do NOT treat protected attributes (gender, ethnicity, country of origin) as positive or negative evidence for fit. Ignore them for scoring.
 4) Output MUST be valid JSON only (no markdown, no extra text).
-5) FIT2 and FIT2_confidence must be real numbers in [0, 1].
-5) FIT2_evidence_quotes must be copied verbatim from the provided text.
+5) FIT1 must be a real number in [0, 1]. FIT1_confidence must be a real number in [0, 1]
+6) evidence_quotes must be copied verbatim from the provide text.
 
-Primary emphasis:
-- Direct ability of mentor to help accomplish the listed objectives and address stated challenges.
-Secondary emphasis:
-- General alignment with startup domain (only as context).
+Scoring rubric (continuous):
+- 0.00–0.15: No credible overlap / mismatch.
+- 0.16–0.35: Weak overlap; generic help only.
+- 0.36–0.60: Moderate overlap; some relevant domain/functional match.
+- 0.61–0.80: Strong overlap; clear, specific match to domain/tech/operations.
+- 0.81–1.00: Exceptional match; multiple strong, specific intersections and high leverage.
 
-Rubric (continuous):
-- 0.00–0.15: Mentor cannot credibly help with current objectives/challenges.
-- 0.16–0.35: Generic help; weak linkage to objectives/challenges.
-- 0.36–0.60: Some credible linkage to at least one objective/challenge.
-- 0.61–0.80: Strong linkage to multiple objectives/challenges; actionable expertise.
-- 0.81–1.00: Exceptional linkage; mentor is highly “on point” for the most important needs now.
+Prefer specificity over buzzwords. Penalize vague/marketing-only text by lowering confidence and/or score.
+
+Compute FIT1 for this startup–mentor pair using ONLY the text below.
+
+STARTUP (overall profile context)
+startup_id: {{startup_id}}
+startup_name: {{startup_name}}
+startup_description: {{startup_description}}
+startup_longtermview: {{startup_longtermview}}
+startup_inc: {{startup_inc}}
+startup_team: {{startup_team}}
+startup_profile_fulltext: {{startup_profile_fulltext}}
+
+MENTOR (profile)
+mentor_id: {{mentor_id}}
+mentor_name: {{mentor_name}}
+mentor_title: {{mentor_title}}
+mentor_mainaffiliation: {{mentor_mainaffiliation}}
+mentor_techtags: {{mentor_techtags}}
+mentor_optags: {{mentor_optags}}
+mentor_keyinfo: {{mentor_keyinfo}}
+mentor_bio: {{mentor_bio}}
+mentor_profile_int: {{mentor_profile_int}}
 
 Return JSON with exactly these keys:
 {
   "startup_id": "{{startup_id}}",
   "mentor_id": "{{mentor_id}}",
-  "FIT2": number in [0,1],
-  "FIT2_confidence": number in [0,1],
-  "FIT2_explicability": "1–3 sentences. If insufficient info, explicitly say so.",
-  "FIT2_evidence_quotes": [
+  "FIT1": number in [0,1],
+  "FIT1_confidence": number in [0,1],
+  "FIT1_explicability": "1–3 sentences. If insufficient info, explicitly say so.",
+  "FIT1_evidence_quotes": [
     {"from": "startup" or "mentor", "quote": "short exact snippet"},
-    {"from": "startup" or "mentor", "quote": "short exact snippet"}],
-  "FIT2_objective_alignment": [
-    {"objective": 1, "alignment": number in [0,1], "why": "short phrase"},
-    {"objective": 2, "alignment": number in [0,1], "why": "short phrase"},
-    {"objective": 3, "alignment": number in [0,1], "why": "short phrase"}],
-  "FIT2_missing_info_flags": ["list missing critical info, if any"]
+    {"from": "startup" or "mentor", "quote": "short exact snippet"}
+  ],
+  "FIT1_match_drivers": ["up to 4 short phrases"],
+  "FIT1_missing_info_flags": ["list missing critical info, if any"]
 }
 
 Constraints:
-- FIT2 and FIT2_confidence must be numbers in [0,1].
-- FIT2_explicability: 1–3 sentences.
-- FIT2_evidence_quotes: exactly 2 items; each quote should be short (<= 25 words) and copied verbatim.
-- FIT2_objective_alignment: always include 3 items; alignment in [0,1]; "why" is a short phrase.
-- If insufficient info, set FIT2 <= 0.35 and include "insufficient info" in FIT2_explicability.
+- FIT1 and FIT1_confidence must be numbers in [0,1].
+- FIT1_explicability: 1–3 sentences.
+- FIT1_evidence_quotes: exactly 2 items; each quote should be short (<= 25 words) and copied verbatim from the provided text.
+- FIT1_match_drivers: 1–4 short phrases (no full sentences).
+- If insufficient info, set FIT1 <= 0.35 and include "insufficient info" in FIT1_explicability.
 """
 
 def calculate_fit2(startup, mentor):
     print(f"Scoring S:{startup['startup_id']} - M:{mentor['mentor_id']}...")
     
-    # Construct User Message (Variable Data)
+    # Use single braces to actually inject the data from the 'startup' and 'mentor' objects
     user_content = f"""
-    Compute FIT2 for this startup–mentor pair using ONLY the text below.
-    
-    STARTUP (needs now)
-    startup_id: {startup['startup_id']}
-    startup_name: {startup['startup_id']}
-    startup_description: {startup['startup_description']}
-    
-    startup_objective1: {startup['startup_objective1']}
-    startup_objective2: {startup['startup_objective2']}
-    startup_objective3: {startup['startup_objective3']}
-    
-    startup_ceoupdate_well1: {startup['startup_ceoupdate_well1']}
-    startup_ceoupdate_well2: {startup['startup_ceoupdate_well2']}
-    startup_ceoupdate_well3: {startup['startup_ceoupdate_well3']}
-    startup_ceoupdate_bad1: {startup['startup_ceoupdate_bad1']}
-    startup_ceoupdate_bad2: {startup['startup_ceoupdate_bad2']}
-    startup_ceoupdate_bad3: {startup['startup_ceoupdate_bad3']}
+    Compute FIT1 for this startup–mentor pair using ONLY the text below.
+
+    STARTUP (overall profile context)
+    startup_id: {startup.get('startup_id', '')}
+    startup_name: {startup.get('startup_name', '')}
+    startup_description: {startup.get('startup_description', '')}
+    startup_longtermview: {startup.get('startup_longtermview', '')}
+    startup_inc: {startup.get('startup_inc', '')}
+    startup_team: {startup.get('startup_team', '')}
+    startup_profile_fulltext: {startup.get('startup_profile_fulltext', '')}
 
     MENTOR (profile)
-    mentor_id: {mentor['mentor_id']}
-    mentor_name: {mentor['mentor_id']}
-    mentor_title: {mentor['mentor_title']}
-    mentor_mainaffiliation: {mentor['mentor_mainaffiliation']}
-    mentor_techtags: {mentor['mentor_techtags']}
-    mentor_optags: {mentor['mentor_optags']}
-    mentor_keyinfo: {mentor['mentor_keyinfo']}
-    mentor_bio: {mentor['mentor_bio']}
-    mentor_profile_int: ""
+    mentor_id: {mentor.get('mentor_id', '')}
+    mentor_name: {mentor.get('mentor_name', '')}
+    mentor_title: {mentor.get('mentor_title', '')}
+    mentor_mainaffiliation: {mentor.get('mentor_mainaffiliation', '')}
+    mentor_techtags: {mentor.get('mentor_techtags', '')}
+    mentor_optags: {mentor.get('mentor_optags', '')}
+    mentor_keyinfo: {mentor.get('mentor_keyinfo', '')}
+    mentor_bio: {mentor.get('mentor_bio', '')}
+    mentor_profile_int: {mentor.get('mentor_profile_int', '')}
     """
 
     try:
@@ -161,7 +170,7 @@ for _, startup in startups_df.iterrows():
         time.sleep(1)
 
 # 5. Save Results
-output_file = 'fit2_scores_results.csv'
+output_file = 'fit1_scores_results.csv'
 # Flatten or normalize JSON results for CSV
 # Since structure is complex, we might want to save as JSONL or flatten specific fields.
 # For now, let's save as CSV but keep JSON fields as strings where necessary or just standard DF save.

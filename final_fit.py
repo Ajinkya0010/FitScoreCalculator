@@ -1,9 +1,9 @@
 import pandas as pd
 
 # 1. Load the input data
-fit1_df = pd.read_csv('results/fit1_scores_results.csv')[['startup_id', 'mentor_id', 'FIT1']]
-fit2_df = pd.read_csv('results/fit2_scores_results.csv')[['startup_id', 'mentor_id', 'FIT2']]
-pref_df = pd.read_csv('results/pref.csv')[['startup_id', 'mentor_id', 'weight']]
+fit1_df = pd.read_csv('data_new/fit1_scores_results_S3.csv')[['startup_id', 'mentor_id', 'FIT1']]
+fit2_df = pd.read_csv('data_new/fit2_scores_results_S3.csv')[['startup_id', 'mentor_id', 'FIT2']]
+pref_df = pd.read_csv('data_new/pref_S3.csv')[['startup_id', 'mentor_id', 'weight']]
 
 # 2. Define the constants
 alpha = 0.3

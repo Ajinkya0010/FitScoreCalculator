@@ -12,11 +12,11 @@ def normalize(text):
     return text.lower().strip().replace('.', '').replace(' ', '').replace('*', '').replace('-', '')
 
 # Define Folder Path
-DATA_DIR = 'data'
+DATA_DIR = 'data_new'
 
 # 1. Load Data
-# Note: Using the folder specified (data/)
-mentors_df = pd.read_csv(os.path.join(DATA_DIR, 'Climate_Mentors.csv'))
+# Updated to use mentors_updated.csv
+mentors_df = pd.read_csv(os.path.join(DATA_DIR, 'mentors_updated.csv'))
 
 # Create mapping for mentors (Normalized Name -> ID)
 mentor_map = {normalize(name): m_id for name, m_id in zip(mentors_df['mentor_name'], mentors_df['mentor_id'])}
@@ -27,22 +27,20 @@ typo_map = {
     "laureantbertiau": "laurentbertiau",
     "jasonvongaal": "jasonvangaal",
     "jasonblackstockmentor": "jasonblackstock",
-    "gaetanbonhome": "gaetanbonhomme"
+    "gaetanbonhome": "gaetanbonhomme",
+    "eliizabethgrier": "elizabethgrier",
+    "sabrinabroggini": "sabinabroggini"
 }
 
-# Venture mapping (Mapping CSV names to IDs from your JSON files)
-venture_map = {
-    "absmartmaterials": "startup_006", "aerleum": "startup_012",
-    "biohaloaps": "startup_004", "caplyzer": "startup_007",
-    "coreactive": "startup_010", "curaclimateinc": "startup_014",
-    "enspiredsolutions": "startup_011", "m4life": "startup_013",
-    "phasetree": "startup_017", "thalya": "startup_008",
-    "zeni": "startup_005", "cealminerals": "startup_003",
-    "eroceanresearch": "startup_009", "eroceanrecherche": "startup_009",
-    "haliogenpower": "startup_016", "heatrixgmbh": "startup_001",
-    "intace": "startup_015", "mykor": "startup_018",
-    "valencetechnologies": "startup_002"
-}
+# Venture mapping (Dynamically loaded from Session 3 JSONs)
+try:
+    s1 = json.load(open(os.path.join(DATA_DIR, 'Climate_Ventures_Shift1_S3.json')))
+    s2 = json.load(open(os.path.join(DATA_DIR, 'Climate_Ventures_Shift2_S3.json')))
+    ventures_all = s1 + s2
+    venture_map = {normalize(v['startup_name']): v['startup_id'] for v in ventures_all}
+except Exception as e:
+    print(f"Error loading venture JSONs for mapping: {e}")
+    exit(1)
 
 # 2. Define New Weights
 weights = {
@@ -51,14 +49,12 @@ weights = {
     'Mentor_PREF_3': 0.33
 }
 
-# 3. Load Preferences CSV with encoding fix
-# Using utf-8-sig to handle Excel CSV artifacts and avoid UnicodeDecodeErrors
+# 3. Load Preferences CSV
 try:
-    # Use the filename as it appears in your data folder
-    pref_df = pd.read_csv(os.path.join(DATA_DIR, 'ventures_pref.xlsxm'), encoding='utf-8-sig')
+    pref_df = pd.read_csv(os.path.join(DATA_DIR, 'ventures_pref_S3.csv'), encoding='utf-8-sig')
 except FileNotFoundError:
-    # Fallback if the file was renamed locally
-    pref_df = pd.read_csv(os.path.join(DATA_DIR, 'ventures_pref.csv'), encoding='utf-8-sig')
+    print(f"Error: ventures_pref_S3.csv not found in {DATA_DIR}")
+    exit(1)
 
 results = []
 
@@ -76,8 +72,12 @@ for _, row in pref_df.iterrows():
         # Skip empty preferences
         if pd.isna(row[pref_col]) or m_name_raw.lower() in ['nan', '', 'none']:
             continue
-            
-        m_norm = normalize(m_name_raw)
+
+        # Clean name: remove comments like " - Very accomplished..."
+        # Split on " - " to preserve names like "Anne-Marie"
+        m_name_clean = m_name_raw.split(" - ")[0].strip()
+        
+        m_norm = normalize(m_name_clean)
         m_norm = typo_map.get(m_norm, m_norm) # Check for known typos
         m_id = mentor_map.get(m_norm)
         
@@ -87,9 +87,14 @@ for _, row in pref_df.iterrows():
                 'mentor_id': m_id,
                 'weight': weight
             })
+        else:
+            # Debug: print unmatched names to help identify issues
+            print(f"Warning: Mentor not found for '{m_name_raw}' (normalized: '{m_norm}')")
 
 # 5. Export to CSV (Anonymized: only IDs and weights)
 final_df = pd.DataFrame(results)
-final_df.to_csv('pref.csv', index=False)
+# Deduplicate: keep first occurrence (highest weight) if mentor listed multiple times
+final_df = final_df.drop_duplicates(subset=['startup_id', 'mentor_id'], keep='first')
+final_df.to_csv('data_new/pref_S3.csv', index=False)
 
-print(f"Process Complete. 'pref.csv' generated with {len(final_df)} entries.")
+print(f"Process Complete. 'pref_S3.csv' generated with {len(final_df)} entries.")
